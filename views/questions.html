@@ -38,37 +38,25 @@
       '<h2 class="q-title">' + title + '</h2>' + (help ? '<p class="q-help">' + help + '</p>' : '<div style="height:12px"></div>') + inner + '</section>';
   }
   var html = '';
-  // 1. choice
+  // 1. cover task (gives a reason to read the page)
   html += stepWrap(d.options.map(function (o) { return opt('pick', o, esc(o)); }).join(''), true, 'Based on the review, which would you pick?', 'Choose one.');
-  // 2. Paas mental effort (all 9 points labelled)
-  html += stepWrap(d.paas.labels.map(function (l, i) { return opt('effort', i + 1, '<span class="num">' + (i + 1) + '</span>' + esc(l)); }).join(''),
-    true, esc(d.paas.text), 'Choose the option that fits best.');
-  // 3. belief
+  // 2. belief (primary DV)
   html += stepWrap('<div class="row two">' + opt('believedTracked', 'yes', 'Yes') + opt('believedTracked', 'no', 'No') + '</div>', true,
     'Do you think <u>' + site + '</u> recorded any information about you or your device while you were on it?', 'Your best guess is fine.');
-  // 4. confidence
+  // 3. confidence (needed for SDT)
   html += stepWrap(opt('confidence', 1, 'Just guessing') + opt('confidence', 2, 'Somewhat sure') + opt('confidence', 3, 'Fairly sure') + opt('confidence', 4, 'Certain'),
     true, 'How sure are you about that answer?', 'Choose one.');
-  // 5. checklist
-  html += stepWrap(d.checklist.map(function (c) { return '<label class="opt"><input type="checkbox" name="ck" value="' + c.id + '">' + esc(c.label) + '</label>'; }).join('') +
-    '<label class="opt"><input type="checkbox" id="none">None of these</label>',
-    false, 'Which of these, if any, do you think <u>' + site + '</u> collected?', 'Tick all that apply, then press Next.');
-  // 6–8. ratings
-  d.ratings.forEach(function (q) {
-    html += stepWrap('<div class="likert">' + [1, 2, 3, 4, 5, 6, 7].map(function (v) {
+  // 4. trust + transparency + control on ONE screen
+  html += stepWrap(d.ratings.map(function (q) {
+    return '<fieldset><legend>' + esc(q.text) + '</legend><div class="likert">' + [1, 2, 3, 4, 5, 6, 7].map(function (v) {
       return '<label><input type="radio" name="r_' + q.id + '" value="' + v + '">' + v + '</label>'; }).join('') +
-      '</div><div class="likert-ends"><span>1 = ' + esc(q.low) + '</span><span>7 = ' + esc(q.high) + '</span></div>', true, esc(q.text), 'Tap a number from 1 to 7.');
-  });
+      '</div><div class="likert-ends"><span>1 = ' + esc(q.low) + '</span><span>7 = ' + esc(q.high) + '</span></div></fieldset>';
+  }).join(''), false, 'Your impression of this website', 'Tap a number from 1 to 7 for each line.');
   document.getElementById('steps').innerHTML = html;
 
-  var none = document.getElementById('none'), cks = document.querySelectorAll('[name=ck]');
-  none.addEventListener('change', function () { if (none.checked) cks.forEach(function (c) { c.checked = false; c.closest('label').classList.remove('on'); }); });
-  cks.forEach(function (c) { c.addEventListener('change', function () { if (c.checked) { none.checked = false; none.closest('label').classList.remove('on'); } }); });
-
   var f = document.getElementById('f'), err = document.getElementById('err');
-  var req = ['pick', 'effort', 'believedTracked', 'confidence', null].concat(d.ratings.map(function (q) { return 'r_' + q.id; }));
-  var msg = ['Please choose one option to continue.', 'Please choose a number to continue.', 'Please choose Yes or No to continue.',
-    'Please choose how sure you are to continue.', 'Please tick at least one item, or "None of these".'].concat(d.ratings.map(function () { return 'Please tap a number from 1 to 7.'; }));
+  var msg = ['Please choose one option to continue.', 'Please choose Yes or No to continue.', 'Please choose how sure you are to continue.',
+    'Please answer all three lines (1 to 7).'];
 
   UI.wizard({
     root: f, next: document.getElementById('next'), back: document.getElementById('back'), err: err,
@@ -77,8 +65,10 @@
     stepText: function (i, total) { return 'Question ' + (i + 1) + ' of ' + total; },
     validate: function (i) {
       var fd = new FormData(f);
-      if (req[i] === null) return (fd.getAll('ck').length || none.checked) ? '' : msg[i];
-      return fd.get(req[i]) ? '' : msg[i];
+      if (i === 0) return fd.get('pick') ? '' : msg[0];
+      if (i === 1) return fd.get('believedTracked') ? '' : msg[1];
+      if (i === 2) return fd.get('confidence') ? '' : msg[2];
+      return d.ratings.every(function (q) { return fd.get('r_' + q.id); }) ? '' : msg[3];
     },
     onFinish: async function () {
       var fd = new FormData(f), btn = document.getElementById('next'), ratings = {};
@@ -86,8 +76,8 @@
       btn.disabled = true; btn.textContent = 'Saving…';
       try {
         var res = await fetch('/api/p/' + pid + '/q/' + n, { method: 'POST', headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ pick: fd.get('pick'), effort: fd.get('effort'), believedTracked: fd.get('believedTracked'),
-            confidence: fd.get('confidence'), checklist: fd.getAll('ck'), ratings: ratings, answerMs: Math.round(performance.now() - t0) }) });
+          body: JSON.stringify({ pick: fd.get('pick'), believedTracked: fd.get('believedTracked'),
+            confidence: fd.get('confidence'), ratings: ratings, answerMs: Math.round(performance.now() - t0) }) });
         var j = await res.json();
         if (!res.ok) throw new Error(j.error || 'Something went wrong.');
         location.href = j.next;

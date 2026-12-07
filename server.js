@@ -3,8 +3,8 @@ const crypto = require('crypto');
 const fs = require('fs');
 const path = require('path');
 const store = require('./lib/store');
-const { SITES, CHECKLIST, ORDERS, conditionAt } = require('./lib/design');
-const { KNOWLEDGE, IUIPC8, IUIPC8_VERIFIED, CUES, SITE_RATINGS, PAAS, TLX } = require('./lib/scales');
+const { SITES, ORDERS, conditionAt } = require('./lib/design');
+const { KNOWLEDGE, IUIPC3, IUIPC8_VERIFIED, CUES, SITE_RATINGS, TLX } = require('./lib/scales');
 const analysis = require('./lib/analysis');
 
 const app = express();
@@ -28,17 +28,28 @@ function participant(req, res) {
 }
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
+// Latin-square row choice: fill the row with the fewest completed/active participants,
+// so abandoned sessions do not unbalance the counterbalancing.
+function nextOrderIndex() {
+  const counts = ORDERS.map(() => 0); const now = Date.now();
+  store.all().forEach((q) => {
+    const active = q.completedAt || q.final || (now - Date.parse(q.createdAt) < 30 * 60 * 1000);
+    if (active && counts[q.orderIndex] != null) counts[q.orderIndex]++;
+  });
+  return counts.indexOf(Math.min(...counts));
+}
+
 // ---------- Participant flow ----------
 app.get('/', (req, res) => res.send(view('consent.html')));
 
 app.post('/api/start', async (req, res) => {
   const { consent, field, ageRange, device } = req.body || {};
   if (consent !== true) return res.status(400).json({ error: 'Consent is required.' });
-  const orderIndex = store.all().length % ORDERS.length; // round-robin over Latin-square rows
+  const orderIndex = nextOrderIndex();
   const p = {
     pid: crypto.randomUUID(), createdAt: new Date().toISOString(), orderIndex,
     order: ORDERS[orderIndex].join(''), field: String(field || ''), ageRange: String(ageRange || ''),
-    deviceSelfReport: String(device || ''),
+    deviceSelfReport: String(device || ''), protocol: 'short-v2',
     pages: SITES.map((s) => {
       const c = conditionAt(orderIndex, s.n);
       return { position: s.n, site: s.name, condition: c.code, banner: c.banner, tracked: c.tracked,
@@ -85,12 +96,8 @@ app.get('/p/:pid/q/:n', (req, res) => { if (participant(req, res)) res.send(view
 app.get('/api/p/:pid/q/:n', (req, res) => {
   const p = participant(req, res); if (!p) return;
   const site = SITES.find((s) => s.n === Number(req.params.n)); if (!site) return res.status(404).end();
-  // Checklist order is shuffled per participant+page so position effects average out.
-  const key = (id) => crypto.createHash('md5').update(p.pid + ':' + site.n + ':' + id).digest('hex');
-  const items = CHECKLIST.map((c) => ({ id: c.id, label: c.label, k: key(c.id) }))
-    .sort((a, b) => (a.k < b.k ? -1 : 1)).map(({ id, label }) => ({ id, label }));
-  res.json({ siteName: site.name, options: site.options, step: site.n, total: SITES.length, checklist: items,
-    paas: PAAS, ratings: SITE_RATINGS.map(({ id, text, low, high }) => ({ id, text, low, high })) });
+  res.json({ siteName: site.name, options: site.options, step: site.n, total: SITES.length,
+    ratings: SITE_RATINGS.map(({ id, text, low, high }) => ({ id, text, low, high })) });
 });
 
 app.post('/api/p/:pid/q/:n', async (req, res) => {
@@ -99,14 +106,12 @@ app.post('/api/p/:pid/q/:n', async (req, res) => {
   const b = req.body || {};
   if (!['yes', 'no'].includes(b.believedTracked)) return res.status(400).json({ error: 'Please answer whether the website recorded data.' });
   if (!page.answers) {
+    const conf = Number(b.confidence);
     page.answers = {
       pick: String(b.pick || ''), believedTracked: b.believedTracked,
-      confidence: Number(b.confidence) || null,
-      effort: Number(b.effort) >= 1 && Number(b.effort) <= 9 ? Number(b.effort) : null,
+      confidence: conf >= 1 && conf <= 4 ? conf : null,
       ratings: SITE_RATINGS.reduce((o, r) => { const v = Number(b.ratings && b.ratings[r.id]); o[r.id] = v >= 1 && v <= 7 ? v : null; return o; }, {}),
       answerMs: Number(b.answerMs) > 0 ? Math.round(Number(b.answerMs)) : null,
-      checklist: CHECKLIST.reduce((o, c) => ((o[c.id] = Array.isArray(b.checklist) && b.checklist.includes(c.id) ? 1 : 0), o), {}),
-      sawNotice: ['yes', 'no', 'unsure'].includes(b.sawNotice) ? b.sawNotice : null,
       submittedAt: new Date().toISOString(),
     };
     await store.save(p);
@@ -115,7 +120,7 @@ app.post('/api/p/:pid/q/:n', async (req, res) => {
 });
 
 app.get('/p/:pid/final', (req, res) => { if (participant(req, res)) res.send(view('final.html')); });
-app.get('/api/scales', (req, res) => res.json({ knowledge: KNOWLEDGE.map(({ id, text }) => ({ id, text })), iuipc: IUIPC8, cues: CUES, tlx: TLX }));
+app.get('/api/scales', (req, res) => res.json({ knowledge: KNOWLEDGE.map(({ id, text }) => ({ id, text })), iuipc: IUIPC3, cues: CUES, tlx: TLX }));
 app.post('/api/p/:pid/final', async (req, res) => {
   const p = participant(req, res); if (!p) return;
   const b = req.body || {};
@@ -123,7 +128,7 @@ app.post('/api/p/:pid/final', async (req, res) => {
     const know = {}; let score = 0;
     KNOWLEDGE.forEach((k) => { const a = b.knowledge && b.knowledge[k.id]; know[k.id] = a || null;
       if ((a === 'true' && k.key) || (a === 'false' && !k.key)) score++; });
-    const iuipc = {}; IUIPC8.forEach((i) => { const v = Number(b.iuipc && b.iuipc[i.id]); iuipc[i.id] = v >= 1 && v <= 7 ? v : null; });
+    const iuipc = {}; IUIPC3.forEach((i) => { const v = Number(b.iuipc && b.iuipc[i.id]); iuipc[i.id] = v >= 1 && v <= 7 ? v : null; });
     const tlx = {}; TLX.forEach((x) => { const v = Number(b.tlx && b.tlx[x.id]); tlx[x.id] = v >= 0 && v <= 100 ? v : null; });
     p.final = { tlx, howDecided: String(b.howDecided || '').slice(0, 2000),
       cues: Array.isArray(b.cues) ? b.cues.filter((c) => CUES.some((x) => x.id === c)) : [],

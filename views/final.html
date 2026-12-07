@@ -45,28 +45,20 @@
       '</div><div class="likert-ends"><span>1 = Strongly disagree</span><span>7 = Strongly agree</span></div></fieldset>';
   }
   var h = '';
-  h += wrap(1, 'Your judgements', 'How did you decide?', 'Please answer honestly. There are no right or wrong answers.',
-    '<fieldset><legend>For each website you were asked whether it recorded information about you. How did you decide?</legend>' +
-    '<textarea name="howDecided" placeholder="In your own words…" aria-label="How did you decide"></textarea></fieldset>' +
-    '<fieldset><legend>Which of these did you rely on? <span class="hint">Tick all that apply.</span></legend>' +
+  h += wrap(1, 'Your judgements', 'How did you decide?', 'There are no right or wrong answers.',
+    '<fieldset><legend>Which of these did you rely on when deciding whether a website recorded information? <span class="hint">Tick all that apply.</span></legend>' +
     s.cues.map(function (c) { return '<label class="opt"><input type="checkbox" name="cues" value="' + c.id + '">' + esc(c.label) + '</label>'; }).join('') + '</fieldset>' +
     '<fieldset><legend>Does the browser you used today have an ad-blocker or privacy protection turned on?</legend><div class="row">' +
-    [['yes', 'Yes'], ['no', 'No'], ['unsure', 'Not sure']].map(function (o) { return '<label class="opt"><input type="radio" name="privacyTools" value="' + o[0] + '">' + o[1] + '</label>'; }).join('') + '</div></fieldset>');
-  var half = Math.ceil(s.tlx.length / 2);
-  h += wrap(2, 'The task as a whole', 'How was the whole task?', 'Think about all four websites and their questions together. Move each slider to answer. Every slider must be moved at least once.',
-    s.tlx.slice(0, half).map(slider).join(''));
-  h += wrap(2, 'The task as a whole', 'How was the whole task?', 'Same idea: move each slider to answer.', s.tlx.slice(half).map(slider).join(''));
-  var kh = Math.ceil(s.knowledge.length / 2);
-  h += wrap(3, 'True or false?', 'True or false?', 'Choose "Don\'t know" rather than guessing.', s.knowledge.slice(0, kh).map(tf).join(''));
-  h += wrap(3, 'True or false?', 'True or false?', 'Choose "Don\'t know" rather than guessing.', s.knowledge.slice(kh).map(tf).join(''));
-  var ih = Math.ceil(s.iuipc.length / 2);
-  h += wrap(4, 'Your views on online privacy', 'How much do you agree?', 'Tap a number: 1 = strongly disagree, 7 = strongly agree.', s.iuipc.slice(0, ih).map(likert).join(''));
-  h += wrap(4, 'Your views on online privacy', 'How much do you agree?', 'Tap a number: 1 = strongly disagree, 7 = strongly agree.', s.iuipc.slice(ih).map(likert).join(''));
+    [['yes', 'Yes'], ['no', 'No'], ['unsure', 'Not sure']].map(function (o) { return '<label class="opt"><input type="radio" name="privacyTools" value="' + o[0] + '">' + o[1] + '</label>'; }).join('') + '</div></fieldset>' +
+    '<fieldset><legend>Anything else about how you decided? <span class="hint">(optional)</span></legend>' +
+    '<textarea name="howDecided" placeholder="Optional, skip if you like" aria-label="How did you decide (optional)"></textarea></fieldset>');
+  h += wrap(2, 'The task as a whole', 'How was the whole task?', 'Think about all four websites together. Move each slider at least once.', s.tlx.map(slider).join(''));
+  h += wrap(3, 'True or false?', 'True or false?', 'Choose "Don\'t know" rather than guessing.', s.knowledge.map(tf).join(''));
+  h += wrap(4, 'Your views on online privacy', 'How much do you agree?', 'Tap a number: 1 = strongly disagree, 7 = strongly agree.', s.iuipc.map(likert).join(''));
   document.getElementById('steps').innerHTML = h;
   UI.initSliders(document);
 
   var f = document.getElementById('f'), err = document.getElementById('err');
-  var tlxA = s.tlx.slice(0, half), tlxB = s.tlx.slice(half), kA = s.knowledge.slice(0, kh), kB = s.knowledge.slice(kh), iA = s.iuipc.slice(0, ih), iB = s.iuipc.slice(ih);
   function sliderMissing(list) { return list.filter(function (x) { return document.querySelector('[name=t_' + x.id + ']').dataset.touched !== '1'; }).length; }
   function radioMissing(list, p, fd) { return list.filter(function (x) { return !fd.get(p + x.id); }).length; }
 
@@ -77,13 +69,11 @@
     validate: function (i) {
       var fd = new FormData(f), m = 0;
       if (i === 0) {
-        if ((fd.get('howDecided') || '').trim().length < 5) return 'Please write a few words about how you decided.';
+        if (!fd.getAll('cues').length) return 'Please tick at least one option (e.g. "I was mostly guessing").';
         if (!fd.get('privacyTools')) return 'Please choose Yes, No or Not sure for the ad-blocker question.';
         return '';
       }
-      if (i === 1) m = sliderMissing(tlxA); else if (i === 2) m = sliderMissing(tlxB);
-      else if (i === 3) m = radioMissing(kA, 'k_', fd); else if (i === 4) m = radioMissing(kB, 'k_', fd);
-      else if (i === 5) m = radioMissing(iA, 'i_', fd); else m = radioMissing(iB, 'i_', fd);
+      if (i === 1) m = sliderMissing(s.tlx); else if (i === 2) m = radioMissing(s.knowledge, 'k_', fd); else m = radioMissing(s.iuipc, 'i_', fd);
       return m ? 'Please answer every question on this screen (' + m + ' left).' : '';
     },
     onFinish: async function () {
@@ -95,7 +85,7 @@
       btn.disabled = true; btn.textContent = 'Saving…';
       try {
         var r = await fetch('/api/p/' + pid + '/final', { method: 'POST', headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ howDecided: fd.get('howDecided'), cues: fd.getAll('cues'), privacyTools: fd.get('privacyTools'), knowledge: knowledge, iuipc: iuipc, tlx: tlx }) });
+          body: JSON.stringify({ howDecided: fd.get('howDecided') || '', cues: fd.getAll('cues'), privacyTools: fd.get('privacyTools'), knowledge: knowledge, iuipc: iuipc, tlx: tlx }) });
         var j = await r.json();
         if (!r.ok) throw new Error(j.error || 'Something went wrong.');
         location.href = j.next;
