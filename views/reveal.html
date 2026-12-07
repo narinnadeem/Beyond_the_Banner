@@ -64,8 +64,7 @@
       </div>
       <p><button type="button" class="secondary" id="del">Delete the device data collected about me</button>
         <span class="muted" id="delmsg"></span></p>
-      <p class="muted">This removes the collected values shown above but keeps your survey answers.
-        To remove <em>everything</em>, including your answers, <button type="button" class="secondary" id="wd" style="padding:4px 10px">withdraw from the study</button>.</p>
+      <p class="muted">This removes the collected values shown above while keeping your anonymous survey responses.</p>
     </div>
   </div>
 </main>
@@ -90,12 +89,10 @@
     if (p.banner && !p.tracked) note = '<p>This website showed a cookie notice but collected nothing at all. A notice is not evidence of tracking.</p>';
     if (!p.banner && p.tracked) note = '<p>This website showed no notice and asked nothing, yet collected the data below.</p>';
     if (p.partialBlock) note += '<p class="muted">Part of the collection was blocked by your browser.</p>';
-    var ck = '<table><tr><th>Item</th><th>You ticked</th><th>Actually collected</th></tr>' + p.checklist.map(function (c) {
-      return '<tr><td>' + esc(c.label) + '</td><td>' + (c.ticked ? 'Yes' : '—') + '</td><td class="' + (c.truth ? 'ck-yes' : '') + '">' + (c.truth ? 'Yes' : 'No') + '</td></tr>'; }).join('') + '</table>';
     var data = p.collected.length ? '<h2 style="font-size:16px">What was collected from your visit</h2><div class="kv">' + p.collected.map(function (kv) { return '<div>' + esc(kv[0]) + '</div><div>' + esc(kv[1]) + '</div>'; }).join('') + '</div>' : (d.deleted && p.actuallyTracked ? '<p class="muted">You deleted the collected values.</p>' : '');
     return '<div class="card"><h2 style="margin-top:0">' + p.position + '. ' + esc(p.site) + '</h2>' +
       '<div class="kv" style="margin-bottom:10px"><div>Cookie notice shown</div><div>' + notice + '</div><div>Your answer</div><div>' + (p.believedTracked === 'yes' ? 'Recorded data' : 'Did not record data') + ' (' + conf[p.confidence] + ')' + (p.judgedCorrectly ? ' (correct)' : ' (incorrect)') + '</div><div>Reality</div><div>' + reality + '</div></div>' +
-      note + data + '<details style="margin-top:10px"><summary>Your checklist vs. reality</summary>' + ck + '</details></div>';
+      note + data + '</div>';
   }).join('');
 
   function post(path, body) { return fetch('/api/p/' + pid + path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body || {}) }); }
@@ -108,9 +105,6 @@
   document.getElementById('tips').onclick = function () { document.getElementById('tipbox').hidden = false; post('/behaviour', { action: 'tips' }); };
   document.getElementById('del').onclick = async function () { await post('/behaviour', { action: 'delete_device_data' }); this.disabled = true; document.getElementById('delmsg').textContent = ' Deleted.';
     document.querySelectorAll('.kv + .kv, h2 + .kv').forEach(function (n) { if (n.previousElementSibling && n.previousElementSibling.tagName === 'H2' && /collected/.test(n.previousElementSibling.textContent)) { n.previousElementSibling.remove(); n.innerHTML = '<div>Collected values</div><div>deleted</div>'; } }); };
-  document.getElementById('wd').onclick = async function () {
-    if (!confirm('Withdraw and delete all your answers? This cannot be undone.')) return;
-    await post('/withdraw'); document.querySelector('main').innerHTML = '<div class="card"><h1>Withdrawn</h1><p>All your data has been deleted. Thank you.</p></div>'; };
 })();
 </script>
 </body></html>
